@@ -24,6 +24,11 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.core.app.ServiceCompat
 import java.util.Calendar
 
@@ -39,6 +44,7 @@ class AlarmService : Service() {
 
     private val h = Handler(Looper.getMainLooper())
     private var player: MediaPlayer? = null
+    private var exo: ExoPlayer? = null
     private var vibrator: Vibrator? = null
     private var wake: PowerManager.WakeLock? = null
     private var alarmId = 0
@@ -128,20 +134,35 @@ class AlarmService : Service() {
         }
         val url = a?.stationUrl
         if (url != null && online()) {
-            startPlayer(Uri.parse(url), true)
-            h.postDelayed(fallbackCheck, 15_000L)
+            startStream(url)
+            h.postDelayed(fallbackCheck, 20_000L)
         } else {
             startFallback()
         }
         if (step > 0f) h.postDelayed(ramp, stepMs)
     }
 
-    private val fallbackCheck = Runnable { if (player?.isPlaying != true) startFallback() }
+    private val fallbackCheck = Runnable { if (exo?.isPlaying != true && player?.isPlaying != true) startFallback() }
+
+    private fun startStream(url: String) {
+        releasePlayer()
+        val p = Players.build(this, C.USAGE_ALARM, false)
+        p.volume = vol
+        p.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) { h.post { startFallback() } }
+            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) h.post { startFallback() } }
+        })
+        p.setMediaItem(MediaItem.fromUri(url))
+        p.playWhenReady = true
+        p.prepare()
+        exo = p
+    }
 
     private val ramp = object : Runnable {
         override fun run() {
             vol = (vol + step).coerceAtMost(1f)
             try { player?.setVolume(vol, vol) } catch (e: Exception) { }
+            exo?.volume = vol
             if (vol < 1f) h.postDelayed(this, stepMs)
         }
     }
@@ -189,6 +210,8 @@ class AlarmService : Service() {
     }
 
     private fun releasePlayer() {
+        exo?.release()
+        exo = null
         try { player?.stop() } catch (e: Exception) { }
         player?.release()
         player = null

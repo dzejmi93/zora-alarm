@@ -8,13 +8,15 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioAttributes
-import android.media.MediaPlayer
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -54,7 +56,7 @@ class RadioService : Service() {
     }
 
     private val h = Handler(Looper.getMainLooper())
-    private var player: MediaPlayer? = null
+    private var player: ExoPlayer? = null
     private val sleepRun = Runnable { stopAll() }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -101,35 +103,31 @@ class RadioService : Service() {
     private fun start(s: Station, sleepAt: Long) {
         release()
         _state.value = RadioState(station = s, buffering = true, sleepAt = sleepAt)
-        try {
-            val mp = MediaPlayer()
-            mp.setAudioAttributes(
-                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
-            )
-            mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK)
-            mp.setDataSource(s.url)
-            mp.setOnPreparedListener {
-                it.start()
-                _state.value = _state.value.copy(playing = true, buffering = false)
-            }
-            mp.setOnErrorListener { _, _, _ ->
-                h.post {
-                    _state.value = RadioState(station = s, error = "Stanica trenutno ne radi")
-                    stopAll(keepState = true)
-                }
-                true
-            }
-            mp.prepareAsync()
-            player = mp
-        } catch (e: Exception) {
-            _state.value = RadioState(station = s, error = "Stanica trenutno ne radi")
-            stopAll(keepState = true)
+        if (s.url.isBlank()) {
+            _state.value = RadioState(station = s, error = "Nema adrese strima za ovu stanicu")
+            stopAll(keepState = true); return
         }
+        val p = Players.build(this, C.USAGE_MEDIA, true)
+        p.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) _state.value = _state.value.copy(playing = true, buffering = false, error = null)
+            }
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_BUFFERING && !_state.value.playing) _state.value = _state.value.copy(buffering = true)
+                if (state == Player.STATE_ENDED) stopAll()
+            }
+            override fun onPlayerError(error: PlaybackException) {
+                _state.value = RadioState(station = s, error = "Stanica trenutno ne radi (${error.errorCodeName})")
+                stopAll(keepState = true)
+            }
+        })
+        p.setMediaItem(MediaItem.fromUri(s.url))
+        p.playWhenReady = true
+        p.prepare()
+        player = p
     }
 
     private fun release() {
-        try { player?.stop() } catch (e: Exception) { }
         player?.release()
         player = null
     }

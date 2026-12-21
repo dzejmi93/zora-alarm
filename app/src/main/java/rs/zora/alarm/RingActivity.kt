@@ -79,7 +79,7 @@ private fun RingUi(label: String, station: String?, canSnooze: Boolean, onSnooze
 
     Column(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF0B2A4A), Color(0xFF1F5F9E))))
+            .background(Brush.verticalGradient(listOf(Color(0xFF0A0B0D), Color(0xFF16304D))))
             .systemBarsPadding().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
@@ -107,7 +107,7 @@ private fun RingUi(label: String, station: String?, canSnooze: Boolean, onSnooze
             Button(
                 onClick = onStop, modifier = Modifier.fillMaxWidth().height(60.dp),
                 shape = RoundedCornerShape(30.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ZInk, contentColor = Color(0xFF0B2A4A)),
+                colors = ButtonDefaults.buttonColors(containerColor = ZInk, contentColor = Color(0xFF0A0B0D)),
             ) { Text("Isključi", fontSize = 18.sp, fontWeight = FontWeight.Medium) }
         }
     }

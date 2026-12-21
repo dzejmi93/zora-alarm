@@ -14,14 +14,14 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 
-val ZBg = Color(0xFF081322)
-val ZCard = Color(0xFF0F2033)
-val ZCard2 = Color(0xFF152B44)
-val ZInk = Color(0xFFEAF4FF)
-val ZMute = Color(0xFF8AA4BF)
+val ZBg = Color(0xFF0A0B0D)
+val ZCard = Color(0xFF15171B)
+val ZCard2 = Color(0xFF1F2228)
+val ZInk = Color(0xFFEDEFF3)
+val ZMute = Color(0xFF8B929E)
 val ZAcc = Color(0xFF4FA3F7)
 val ZIce = Color(0xFFA9D8FF)
-val ZLine = Color(0xFF1B3350)
+val ZLine = Color(0xFF25282F)
 val ZOnAcc = Color(0xFF04121F)
 
 @Composable

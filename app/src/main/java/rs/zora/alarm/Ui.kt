@@ -987,10 +987,10 @@ private fun SegItem(text: String, selected: Boolean, modifier: Modifier, onClick
 /** Prekidač sa sporom, mekom animacijom (oko 1 s). */
 @Composable
 private fun ZSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
-    val spec = tween<Float>(1000, easing = FastOutSlowInEasing)
-    val x by animateDpAsState(if (checked) 22.dp else 0.dp, tween(1000, easing = FastOutSlowInEasing), label = "swx")
-    val track by animateColorAsState(if (checked) ZAcc else ZCard2, tween(1000, easing = FastOutSlowInEasing), label = "swt")
-    val thumb by animateColorAsState(if (checked) Color.White else ZMute, tween(1000, easing = FastOutSlowInEasing), label = "swh")
+    val spec = tween<Float>(600, easing = FastOutSlowInEasing)
+    val x by animateDpAsState(if (checked) 22.dp else 0.dp, tween(600, easing = FastOutSlowInEasing), label = "swx")
+    val track by animateColorAsState(if (checked) ZAcc else ZCard2, tween(600, easing = FastOutSlowInEasing), label = "swt")
+    val thumb by animateColorAsState(if (checked) Color.White else ZMute, tween(600, easing = FastOutSlowInEasing), label = "swh")
     val sc by animateFloatAsState(if (checked) 1f else 0.85f, spec, label = "sws")
     Box(
         Modifier.padding(4.dp).size(50.dp, 28.dp).clip(RoundedCornerShape(14.dp)).background(track)

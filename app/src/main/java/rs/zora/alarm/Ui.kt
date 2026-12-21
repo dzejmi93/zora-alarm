@@ -25,6 +25,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.draw.scale
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -441,13 +444,7 @@ private fun AlarmRow(a: Alarm, onToggle: (Boolean) -> Unit, onClick: () -> Unit)
             )
             Spacer(Modifier.width(10.dp))
             Text(a.label.ifBlank { "Alarm" }, color = ZMute, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Switch(
-                checked = a.enabled, onCheckedChange = onToggle,
-                colors = SwitchDefaults.colors(
-                    checkedTrackColor = ZAcc, checkedThumbColor = Color.White,
-                    uncheckedTrackColor = ZCard2, uncheckedThumbColor = ZMute, uncheckedBorderColor = ZLine,
-                ),
-            )
+            ZSwitch(a.enabled, onToggle)
         }
         Text(
             daysText(a) + (a.stationName?.let { " · radio: $it" } ?: ""),
@@ -580,13 +577,7 @@ private fun SettingRow(title: String, value: String, onClick: () -> Unit) {
 private fun ToggleRow(title: String, value: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, modifier = Modifier.weight(1f))
-        Switch(
-            checked = value, onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = ZAcc, checkedThumbColor = Color.White,
-                uncheckedTrackColor = ZCard2, uncheckedThumbColor = ZMute, uncheckedBorderColor = ZLine,
-            ),
-        )
+        ZSwitch(value, onChange)
     }
     HorizontalDivider(thickness = 0.5.dp, color = ZLine)
 }
@@ -991,4 +982,21 @@ private fun SegItem(text: String, selected: Boolean, modifier: Modifier, onClick
         modifier.height(42.dp).scale(sc).clip(RoundedCornerShape(19.dp)).background(bg).clickable { onClick() },
         contentAlignment = Alignment.Center,
     ) { Text(text, color = fg, fontSize = 14.sp) }
+}
+
+/** Prekidač sa sporom, mekom animacijom (oko 1 s). */
+@Composable
+private fun ZSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    val spec = tween<Float>(1000, easing = FastOutSlowInEasing)
+    val x by animateDpAsState(if (checked) 22.dp else 0.dp, tween(1000, easing = FastOutSlowInEasing), label = "swx")
+    val track by animateColorAsState(if (checked) ZAcc else ZCard2, tween(1000, easing = FastOutSlowInEasing), label = "swt")
+    val thumb by animateColorAsState(if (checked) Color.White else ZMute, tween(1000, easing = FastOutSlowInEasing), label = "swh")
+    val sc by animateFloatAsState(if (checked) 1f else 0.85f, spec, label = "sws")
+    Box(
+        Modifier.padding(4.dp).size(50.dp, 28.dp).clip(RoundedCornerShape(14.dp)).background(track)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .padding(3.dp),
+    ) {
+        Box(Modifier.offset(x = x).size(22.dp).scale(sc).clip(CircleShape).background(thumb))
+    }
 }

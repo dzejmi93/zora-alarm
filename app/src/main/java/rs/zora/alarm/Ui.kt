@@ -81,6 +81,16 @@ private val MES = listOf("januar", "februar", "mart", "april", "maj", "jun", "ju
 private val SD = listOf("Ned", "Pon", "Uto", "Sre", "Čet", "Pet", "Sub")
 private const val HOUR = 3_600_000L
 
+/** Beogradske stanice – adresa strima se traži uživo preko radio-browser.info kad ih izabereš. */
+private val BG_STATIONS = listOf(
+    "Naxi Radio" to "Pop i hitovi", "Hit FM" to "Najveći hitovi", "Radio Nostalgija" to "Domaći i strani evergrin",
+    "Play Radio" to "Pop i dens", "TDI Radio" to "Hitovi i dens", "Radio S1" to "Domaća muzika",
+    "Radio S2" to "Domaći pop", "Radio S3" to "Narodna muzika", "Radio Beograd 1" to "Informativni",
+    "Radio Beograd 2" to "Kultura i klasika", "Radio Beograd 202" to "Muzika i razgovor",
+    "Radio Studio B" to "Gradske vesti i muzika", "Radio Laguna" to "Pop i rok",
+    "Radio Index" to "Studentski, rok i alternativa", "Radio Novosti" to "Vesti i muzika",
+)
+
 fun hm(h: Int, m: Int): String = String.format(Locale.ROOT, "%02d:%02d", h, m)
 
 private fun daysText(a: Alarm): String {
@@ -620,15 +630,37 @@ private fun StationBrowser(
                 trailingIcon = { TextButton(onClick = { load(q) }) { Text("Traži") } },
             )
         }
+        if (searched.isBlank()) {
+            item { SectionTitle("Beograd") }
+            items(BG_STATIONS) { (name, genre) ->
+                val hit = (favs + results).firstOrNull { it.name.equals(name, ignoreCase = true) }
+                StationRow(Station(name, hit?.url ?: "", genre), hit != null && favs.any { it.url == hit.url }, hit != null && hit.url == selectedUrl, {
+                    if (hit != null) onPick(hit.copy(tags = genre)) else {
+                        loading = true; err = null
+                        scope.launch {
+                            val r = Net.stations(name)
+                            loading = false
+                            val s = r?.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: r?.firstOrNull()
+                            if (s == null) err = "Stanica „$name“ trenutno nije dostupna" else onPick(s.copy(name = name, tags = genre))
+                        }
+                    }
+                }) {
+                    scope.launch {
+                        val s = hit ?: Net.stations(name)?.firstOrNull()?.copy(name = name, tags = genre)
+                        if (s != null) favs = Store.toggleFavorite(ctx, s)
+                    }
+                }
+            }
+        }
         if (favs.isNotEmpty()) {
             item { SectionTitle("Omiljene") }
             items(favs) { s -> StationRow(s, true, s.url == selectedUrl, { onPick(s) }) { favs = Store.toggleFavorite(ctx, s) } }
         }
-        item { SectionTitle(if (searched.isBlank()) "Popularne u Srbiji" else "Rezultati") }
+        item { SectionTitle(if (searched.isBlank()) "Ostale popularne u Srbiji" else "Rezultati") }
         if (loading) item { CircularProgressIndicator(Modifier.padding(16.dp), color = ZAcc, strokeWidth = 2.dp) }
         if (err != null) item { Text(err!!, color = ZMute, modifier = Modifier.padding(vertical = 12.dp)) }
         if (!loading && err == null && results.isEmpty()) item { Text("Nema rezultata", color = ZMute, modifier = Modifier.padding(vertical = 12.dp)) }
-        items(results.filter { r -> favs.none { it.url == r.url } }) { s ->
+        items(results.filter { r -> favs.none { it.url == r.url } && (searched.isNotBlank() || BG_STATIONS.none { it.first.equals(r.name, ignoreCase = true) }) }) { s ->
             StationRow(s, false, s.url == selectedUrl, { onPick(s) }) { favs = Store.toggleFavorite(ctx, s) }
         }
     }

@@ -23,6 +23,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.draw.scale
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -436,7 +437,7 @@ private fun AlarmRow(a: Alarm, onToggle: (Boolean) -> Unit, onClick: () -> Unit)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 hm(a.hour, a.minute), fontSize = 46.sp, fontWeight = FontWeight.Thin,
-                color = animateColorAsState(if (a.enabled) ZInk else ZMute, label = "at").value, letterSpacing = (-1).sp,
+                color = animateColorAsState(if (a.enabled) ZInk else ZMute, tween(500, easing = FastOutSlowInEasing), label = "at").value, letterSpacing = (-1).sp,
             )
             Spacer(Modifier.width(10.dp))
             Text(a.label.ifBlank { "Alarm" }, color = ZMute, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -512,9 +513,9 @@ private fun AlarmEditor(initial: Alarm?, onDismiss: () -> Unit, onSave: (Alarm) 
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     DS.forEachIndexed { i, d ->
                         val on = days[i]
-                        val bg by animateColorAsState(if (on) ZAcc else ZCard2, label = "dbg")
-                        val fg by animateColorAsState(if (on) ZOnAcc else ZInk, label = "dfg")
-                        val sc by animateFloatAsState(if (on) 1.08f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "dsc")
+                        val bg by animateColorAsState(if (on) ZAcc else ZCard2, tween(500, easing = FastOutSlowInEasing), label = "dbg")
+                        val fg by animateColorAsState(if (on) ZOnAcc else ZInk, tween(500, easing = FastOutSlowInEasing), label = "dfg")
+                        val sc by animateFloatAsState(if (on) 1.06f else 1f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessVeryLow), label = "dsc")
                         Box(
                             Modifier.size(40.dp).scale(sc).clip(CircleShape).background(bg)
                                 .clickable { days = days.toMutableList().also { it[i] = !it[i] } },
@@ -869,7 +870,7 @@ private fun TimerPane() {
             listOf(1, 3, 5, 10, 15, 30, 60).forEach { m ->
                 val sel = total == m * 60_000L
                 Box(
-                    Modifier.clip(RoundedCornerShape(22.dp)).background(animateColorAsState(if (sel) ZCard2 else Color.Transparent, label = "chip").value)
+                    Modifier.clip(RoundedCornerShape(22.dp)).background(animateColorAsState(if (sel) ZCard2 else Color.Transparent, tween(500, easing = FastOutSlowInEasing), label = "chip").value)
                         .border(1.dp, ZLine, RoundedCornerShape(22.dp))
                         .clickable { total = m * 60_000L; Store.putLong(ctx, "tmTotal", total) }
                         .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -983,9 +984,9 @@ private fun NightScreen(onExit: () -> Unit) {
 
 @Composable
 private fun SegItem(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val bg by animateColorAsState(if (selected) ZCard2 else Color.Transparent, label = "segbg")
-    val fg by animateColorAsState(if (selected) ZInk else ZMute, label = "segfg")
-    val sc by animateFloatAsState(if (selected) 1f else 0.96f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "segsc")
+    val bg by animateColorAsState(if (selected) ZCard2 else Color.Transparent, tween(500, easing = FastOutSlowInEasing), label = "segbg")
+    val fg by animateColorAsState(if (selected) ZInk else ZMute, tween(500, easing = FastOutSlowInEasing), label = "segfg")
+    val sc by animateFloatAsState(if (selected) 1f else 0.96f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessVeryLow), label = "segsc")
     Box(
         modifier.height(42.dp).scale(sc).clip(RoundedCornerShape(19.dp)).background(bg).clickable { onClick() },
         contentAlignment = Alignment.Center,

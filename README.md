@@ -1,9 +1,9 @@
-# Zora – budilnik sa radiom i prognozom
+# Daybreak – budilnik sa radiom i prognozom
 
 Android budilnik (Android 8+): alarmi, buđenje uz internet radio, vremenska prognoza, tajmer, štoperica i noćni ekran.
 
 ## Kako dobijam APK
-Svaki push na `main` pokreće GitHub Actions (**Actions → Napravi APK**). Kad se završi (~5 min), APK je u **Releases** kao `Zora-N.apk` – otvori sa telefona i instaliraj.
+Svaki push na `main` pokreće GitHub Actions (**Actions → Napravi APK**). Kad se završi (~5 min), APK je u **Releases** kao `Daybreak-N.apk` – otvori sa telefona i instaliraj.
 Može i ručno: Actions → Napravi APK → Run workflow.
 
 ## Štednja baterije

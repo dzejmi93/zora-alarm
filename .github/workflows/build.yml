@@ -23,14 +23,14 @@ jobs:
       - name: Build
         run: gradle assembleRelease --no-daemon --stacktrace
       - name: Preimenuj APK
-        run: cp app/build/outputs/apk/release/app-release.apk Zora-${{ github.run_number }}.apk
+        run: cp app/build/outputs/apk/release/app-release.apk Daybreak-${{ github.run_number }}.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Zora-apk
-          path: Zora-*.apk
+          name: Daybreak-apk
+          path: Daybreak-*.apk
       - name: Objavi kao Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Zora ${{ github.run_number }}
-          files: Zora-*.apk
+          name: Daybreak ${{ github.run_number }}
+          files: Daybreak-*.apk

@@ -2,10 +2,11 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M54,31A24,24 0 1,1 53.99,31Z"
-        android:strokeColor="#A9D8FF" android:strokeWidth="2.5" android:fillColor="#00000000" />
-    <path android:pathData="M37,33L43,27M71,33L65,27"
-        android:strokeColor="#A9D8FF" android:strokeWidth="2.5" android:strokeLineCap="round" />
-    <path android:pathData="M54,42V68M42.7,48.5L65.3,61.5M42.7,61.5L65.3,48.5M54,46L50,42M54,46L58,42M54,64L50,68M54,64L58,68"
-        android:strokeColor="#4FA3F7" android:strokeWidth="2.2" android:strokeLineCap="round" />
+    <!-- Daybreak: sat sa zorom u donjoj polovini brojčanika -->
+    <path android:pathData="M30,54 A24,24 0 0,0 78,54 Z" android:fillColor="#4FA3F7" />
+    <path android:pathData="M54,30A24,24 0 1,1 53.99,30Z"
+        android:strokeColor="#A9D8FF" android:strokeWidth="2.2" android:fillColor="#00000000" />
+    <path android:pathData="M54,54L54,36.5M54,54L65,47.5"
+        android:strokeColor="#EDEFF3" android:strokeWidth="2" android:strokeLineCap="round" />
+    <path android:pathData="M54,51.6A2.4,2.4 0 1,1 53.99,51.6Z" android:fillColor="#EDEFF3" />
 </vector>

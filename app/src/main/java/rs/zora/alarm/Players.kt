@@ -14,7 +14,7 @@ object Players {
     fun build(ctx: Context, usage: Int, handleFocus: Boolean): ExoPlayer {
         val http = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
-            .setUserAgent("Mozilla/5.0 (Linux; Android) Zora/1.1")
+            .setUserAgent("Mozilla/5.0 (Linux; Android) Daybreak/1.2")
             .setConnectTimeoutMs(12_000)
             .setReadTimeoutMs(20_000)
         val ds = DefaultDataSource.Factory(ctx, http)

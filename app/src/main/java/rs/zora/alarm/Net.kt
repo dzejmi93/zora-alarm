@@ -19,7 +19,7 @@ object Net {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 8000
         c.readTimeout = 10000
-        c.setRequestProperty("User-Agent", "Zora/1.0")
+        c.setRequestProperty("User-Agent", "Daybreak/1.2")
         try {
             return c.inputStream.bufferedReader().use { it.readText() }
         } finally {

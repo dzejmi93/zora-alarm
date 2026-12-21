@@ -93,7 +93,7 @@ class RadioService : Service() {
         return NotificationCompat.Builder(this, CH)
             .setSmallIcon(R.drawable.ic_stat_alarm)
             .setContentTitle(name)
-            .setContentText("Zora radio")
+            .setContentText("Daybreak radio")
             .setOngoing(true)
             .setContentIntent(open)
             .addAction(0, "Ugasi", stop)

@@ -18,7 +18,12 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.draw.scale
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -431,7 +436,7 @@ private fun AlarmRow(a: Alarm, onToggle: (Boolean) -> Unit, onClick: () -> Unit)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 hm(a.hour, a.minute), fontSize = 46.sp, fontWeight = FontWeight.Thin,
-                color = if (a.enabled) ZInk else ZMute, letterSpacing = (-1).sp,
+                color = animateColorAsState(if (a.enabled) ZInk else ZMute, label = "at").value, letterSpacing = (-1).sp,
             )
             Spacer(Modifier.width(10.dp))
             Text(a.label.ifBlank { "Alarm" }, color = ZMute, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -507,11 +512,14 @@ private fun AlarmEditor(initial: Alarm?, onDismiss: () -> Unit, onSave: (Alarm) 
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     DS.forEachIndexed { i, d ->
                         val on = days[i]
+                        val bg by animateColorAsState(if (on) ZAcc else ZCard2, label = "dbg")
+                        val fg by animateColorAsState(if (on) ZOnAcc else ZInk, label = "dfg")
+                        val sc by animateFloatAsState(if (on) 1.08f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "dsc")
                         Box(
-                            Modifier.size(40.dp).clip(CircleShape).background(if (on) ZAcc else ZCard2)
+                            Modifier.size(40.dp).scale(sc).clip(CircleShape).background(bg)
                                 .clickable { days = days.toMutableList().also { it[i] = !it[i] } },
                             contentAlignment = Alignment.Center,
-                        ) { Text(d, color = if (on) ZOnAcc else ZInk, fontSize = 14.sp) }
+                        ) { Text(d, color = fg, fontSize = 14.sp) }
                     }
                 }
                 Text(daysText(base.copy(days = days)), color = ZMute, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp))
@@ -527,11 +535,7 @@ private fun AlarmEditor(initial: Alarm?, onDismiss: () -> Unit, onSave: (Alarm) 
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).border(1.dp, ZLine, RoundedCornerShape(22.dp)).padding(3.dp),
                 ) {
                     listOf("Odmah glasno", "Brzo", "Postepeno").forEachIndexed { i, t ->
-                        Box(
-                            Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(19.dp))
-                                .background(if (ramp == i) ZCard2 else Color.Transparent).clickable { ramp = i },
-                            contentAlignment = Alignment.Center,
-                        ) { Text(t, color = if (ramp == i) ZInk else ZMute, fontSize = 14.sp) }
+                        SegItem(t, ramp == i, Modifier.weight(1f)) { ramp = i }
                     }
                 }
                 Text(
@@ -783,11 +787,7 @@ private fun TimerScreen() {
             Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).border(1.dp, ZLine, RoundedCornerShape(22.dp)).padding(3.dp),
         ) {
             listOf("Tajmer", "Štoperica").forEachIndexed { i, t ->
-                Box(
-                    Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(19.dp))
-                        .background(if (mode == i) ZCard2 else Color.Transparent).clickable { mode = i },
-                    contentAlignment = Alignment.Center,
-                ) { Text(t, color = if (mode == i) ZInk else ZMute) }
+                SegItem(t, mode == i, Modifier.weight(1f)) { mode = i }
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -869,7 +869,7 @@ private fun TimerPane() {
             listOf(1, 3, 5, 10, 15, 30, 60).forEach { m ->
                 val sel = total == m * 60_000L
                 Box(
-                    Modifier.clip(RoundedCornerShape(22.dp)).background(if (sel) ZCard2 else Color.Transparent)
+                    Modifier.clip(RoundedCornerShape(22.dp)).background(animateColorAsState(if (sel) ZCard2 else Color.Transparent, label = "chip").value)
                         .border(1.dp, ZLine, RoundedCornerShape(22.dp))
                         .clickable { total = m * 60_000L; Store.putLong(ctx, "tmTotal", total) }
                         .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -979,4 +979,15 @@ private fun NightScreen(onExit: () -> Unit) {
             Text("Dodirni za izlaz", color = Color(0xFF13304D), fontSize = 12.sp, modifier = Modifier.padding(top = 30.dp))
         }
     }
+}
+
+@Composable
+private fun SegItem(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val bg by animateColorAsState(if (selected) ZCard2 else Color.Transparent, label = "segbg")
+    val fg by animateColorAsState(if (selected) ZInk else ZMute, label = "segfg")
+    val sc by animateFloatAsState(if (selected) 1f else 0.96f, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "segsc")
+    Box(
+        modifier.height(42.dp).scale(sc).clip(RoundedCornerShape(19.dp)).background(bg).clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = fg, fontSize = 14.sp) }
 }

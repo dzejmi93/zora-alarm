@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.ConnectivityManager
@@ -42,6 +43,9 @@ class AlarmService : Service() {
     private var wake: PowerManager.WakeLock? = null
     private var alarmId = 0
     private var vol = 1f
+    private var step = 0f
+    private var stepMs = 1000L
+    private var savedAlarmVol = -1
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -116,7 +120,12 @@ class AlarmService : Service() {
     }
 
     private fun play(a: Alarm?) {
-        vol = if (a?.ramp != false) 0.15f else 1f
+        maxAlarmVolume()
+        when (a?.rampMode ?: 1) {
+            0 -> { vol = 1f; step = 0f }
+            2 -> { vol = 0.1f; step = 0.05f; stepMs = 3000L }
+            else -> { vol = 0.25f; step = 0.1f; stepMs = 1000L }
+        }
         val url = a?.stationUrl
         if (url != null && online()) {
             startPlayer(Uri.parse(url), true)
@@ -124,16 +133,16 @@ class AlarmService : Service() {
         } else {
             startFallback()
         }
-        if (a?.ramp != false) h.postDelayed(ramp, 3000L)
+        if (step > 0f) h.postDelayed(ramp, stepMs)
     }
 
     private val fallbackCheck = Runnable { if (player?.isPlaying != true) startFallback() }
 
     private val ramp = object : Runnable {
         override fun run() {
-            vol = (vol + 0.06f).coerceAtMost(1f)
+            vol = (vol + step).coerceAtMost(1f)
             try { player?.setVolume(vol, vol) } catch (e: Exception) { }
-            if (vol < 1f) h.postDelayed(this, 3000L)
+            if (vol < 1f) h.postDelayed(this, stepMs)
         }
     }
 
@@ -185,8 +194,24 @@ class AlarmService : Service() {
         player = null
     }
 
+    /** Dok alarm zvoni, jačina alarma na telefonu ide na maksimum; posle se vraća kako je bila. */
+    private fun maxAlarmVolume() {
+        try {
+            val am = getSystemService(AudioManager::class.java)
+            if (savedAlarmVol < 0) savedAlarmVol = am.getStreamVolume(AudioManager.STREAM_ALARM)
+            am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
+        } catch (e: Exception) { }
+    }
+
+    private fun restoreAlarmVolume() {
+        if (savedAlarmVol < 0) return
+        try { getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_ALARM, savedAlarmVol, 0) } catch (e: Exception) { }
+        savedAlarmVol = -1
+    }
+
     private fun releaseMedia() {
         h.removeCallbacksAndMessages(null)
+        restoreAlarmVolume()
         releasePlayer()
         vibrator?.cancel()
         vibrator = null

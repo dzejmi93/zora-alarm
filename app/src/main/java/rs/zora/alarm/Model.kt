@@ -16,7 +16,8 @@ data class Alarm(
     val stationName: String? = null,
     val stationUrl: String? = null,
     val snooze: Boolean = true,
-    val ramp: Boolean = true,
+    /** 0 = odmah glasno, 1 = brzo (~8 s), 2 = postepeno (~1 min) */
+    val rampMode: Int = 1,
     val vibrate: Boolean = true,
 ) {
     fun repeats(): Boolean = days.any { it }
@@ -43,7 +44,7 @@ data class Alarm(
         put("id", id); put("h", hour); put("m", minute); put("label", label)
         put("days", JSONArray().apply { days.forEach { put(it) } })
         put("on", enabled); put("sn", stationName ?: ""); put("su", stationUrl ?: "")
-        put("snooze", snooze); put("ramp", ramp); put("vib", vibrate)
+        put("snooze", snooze); put("rampMode", rampMode); put("vib", vibrate)
     }
 
     companion object {
@@ -57,7 +58,7 @@ data class Alarm(
                 stationName = o.optString("sn").ifEmpty { null },
                 stationUrl = o.optString("su").ifEmpty { null },
                 snooze = o.optBoolean("snooze", true),
-                ramp = o.optBoolean("ramp", true),
+                rampMode = if (o.has("rampMode")) o.optInt("rampMode", 1) else if (o.optBoolean("ramp", true)) 2 else 0,
                 vibrate = o.optBoolean("vib", true),
             )
         }

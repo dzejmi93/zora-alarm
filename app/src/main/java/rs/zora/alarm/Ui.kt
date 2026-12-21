@@ -453,6 +453,7 @@ private fun AlarmRow(a: Alarm, onToggle: (Boolean) -> Unit, onClick: () -> Unit)
 
 @Composable
 private fun AlarmEditor(initial: Alarm?, onDismiss: () -> Unit, onSave: (Alarm) -> Unit, onDelete: (Alarm) -> Unit) {
+    val ctx = LocalContext.current
     val base = remember {
         initial ?: Calendar.getInstance().let {
             Alarm(id = (System.currentTimeMillis() / 1000 % 1_000_000).toInt(), hour = it.get(Calendar.HOUR_OF_DAY), minute = it.get(Calendar.MINUTE))
@@ -462,10 +463,13 @@ private fun AlarmEditor(initial: Alarm?, onDismiss: () -> Unit, onSave: (Alarm) 
     var label by remember { mutableStateOf(base.label) }
     var days by remember { mutableStateOf(base.days) }
     var snooze by remember { mutableStateOf(base.snooze) }
-    var ramp by remember { mutableStateOf(base.ramp) }
+    var ramp by remember { mutableIntStateOf(base.rampMode) }
     var vib by remember { mutableStateOf(base.vibrate) }
     var station by remember {
-        mutableStateOf(base.stationUrl?.let { Station(base.stationName ?: "Radio", it) })
+        mutableStateOf(
+            if (initial == null) Store.lastStation(ctx)
+            else base.stationUrl?.let { Station(base.stationName ?: "Radio", it) }
+        )
     }
     var pick by remember { mutableStateOf(false) }
 
@@ -483,7 +487,7 @@ private fun AlarmEditor(initial: Alarm?, onDismiss: () -> Unit, onSave: (Alarm) 
                         onSave(
                             base.copy(
                                 hour = tp.hour, minute = tp.minute, label = label.trim(), days = days,
-                                enabled = true, snooze = snooze, ramp = ramp, vibrate = vib,
+                                enabled = true, snooze = snooze, rampMode = ramp, vibrate = vib,
                                 stationName = station?.name, stationUrl = station?.url,
                             )
                         )
@@ -518,7 +522,23 @@ private fun AlarmEditor(initial: Alarm?, onDismiss: () -> Unit, onSave: (Alarm) 
                 Spacer(Modifier.height(10.dp))
                 SettingRow("Zvuk", station?.name ?: "Ugrađeni alarm") { pick = true }
                 ToggleRow("Odlaganje ${Scheduler.SNOOZE_MIN} min", snooze) { snooze = it }
-                ToggleRow("Postepeno pojačavanje", ramp) { ramp = it }
+                Text("Pojačavanje zvuka", modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).border(1.dp, ZLine, RoundedCornerShape(22.dp)).padding(3.dp),
+                ) {
+                    listOf("Odmah glasno", "Brzo", "Postepeno").forEachIndexed { i, t ->
+                        Box(
+                            Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(19.dp))
+                                .background(if (ramp == i) ZCard2 else Color.Transparent).clickable { ramp = i },
+                            contentAlignment = Alignment.Center,
+                        ) { Text(t, color = if (ramp == i) ZInk else ZMute, fontSize = 14.sp) }
+                    }
+                }
+                Text(
+                    listOf("Krene odmah punom jačinom.", "Krene tiše i za oko 8 sekundi dođe do pune jačine.", "Lagano se pojačava oko jedan minut.")[ramp],
+                    color = ZMute, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 8.dp),
+                )
+                HorizontalDivider(thickness = 0.5.dp, color = ZLine)
                 ToggleRow("Vibracija", vib) { vib = it }
                 if (station != null) {
                     Text(

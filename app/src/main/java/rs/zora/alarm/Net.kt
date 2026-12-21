@@ -29,7 +29,7 @@ object Net {
 
     suspend fun stations(query: String?): List<Station>? = withContext(Dispatchers.IO) {
         val path = if (query.isNullOrBlank())
-            "json/stations/bycountrycodeexact/RS?order=votes&reverse=true&limit=60&hidebroken=true"
+            "json/stations/bycountrycodeexact/RS?order=votes&reverse=true&limit=1000&hidebroken=true"
         else
             "json/stations/byname/" + URLEncoder.encode(query.trim(), "UTF-8") +
                 "?order=votes&reverse=true&limit=50&hidebroken=true"

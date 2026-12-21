@@ -6,6 +6,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlarmManager
 import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
@@ -80,6 +81,21 @@ private val DS = listOf("P", "U", "S", "Č", "P", "S", "N")
 private val MES = listOf("januar", "februar", "mart", "april", "maj", "jun", "jul", "avgust", "septembar", "oktobar", "novembar", "decembar")
 private val SD = listOf("Ned", "Pon", "Uto", "Sre", "Čet", "Pet", "Sub")
 private const val HOUR = 3_600_000L
+
+/** Otvara aplikaciju za prognozu na telefonu (Samsung Vreme na S23), a ako je nema – prognozu u pregledaču. */
+private fun openWeatherApp(ctx: Context, city: String) {
+    val pkgs = listOf(
+        "com.sec.android.daemonapp", "com.google.android.apps.weather", "com.miui.weather2",
+        "com.oneplus.weather", "com.huawei.android.totemweather", "com.accuweather.android",
+    )
+    for (p in pkgs) {
+        val i = ctx.packageManager.getLaunchIntentForPackage(p) ?: continue
+        try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (e: Exception) { }
+    }
+    try {
+        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode("vremenska prognoza $city"))))
+    } catch (e: Exception) { }
+}
 
 /** Beogradske stanice – adresa strima se traži uživo preko radio-browser.info kad ih izabereš. */
 private val BG_STATIONS = listOf(
@@ -291,7 +307,7 @@ private fun HomeScreen(onNight: () -> Unit, onRadio: () -> Unit) {
                 )
             }
         }
-        item { WeatherCard(wx) { showCity = true } }
+        item { WeatherCard(wx, onOpen = { openWeatherApp(ctx, wx?.city ?: Store.city(ctx).first) }) { showCity = true } }
         item {
             Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -375,8 +391,8 @@ private fun QuickBtn(title: String, value: String, modifier: Modifier, onClick: 
 }
 
 @Composable
-private fun WeatherCard(w: Weather?, onCity: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).border(1.dp, ZLine, RoundedCornerShape(24.dp)).padding(18.dp)) {
+private fun WeatherCard(w: Weather?, onOpen: () -> Unit, onCity: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).border(1.dp, ZLine, RoundedCornerShape(24.dp)).clickable { onOpen() }.padding(18.dp)) {
         if (w == null) {
             Text("Prognoza će se pojaviti kad se telefon poveže na internet.", color = ZMute, fontSize = 14.sp)
             Text("Promeni grad", color = ZIce, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp).clickable { onCity() })
@@ -388,7 +404,7 @@ private fun WeatherCard(w: Weather?, onCity: () -> Unit) {
             Spacer(Modifier.width(14.dp))
             Column {
                 Text("${w.temp}°", fontSize = 44.sp, fontWeight = FontWeight.Thin, lineHeight = 46.sp)
-                Text("${wxText(w.code)} · ${w.city}", color = ZMute, fontSize = 13.sp, modifier = Modifier.clickable { onCity() })
+                Text("${wxText(w.code)} · ${w.city}", color = ZMute, fontSize = 13.sp)
                 if (today != null) Text("Max ${today.max}° · Min ${today.min}° · vetar ${w.wind} km/h", color = ZMute, fontSize = 13.sp)
             }
         }
@@ -406,6 +422,10 @@ private fun WeatherCard(w: Weather?, onCity: () -> Unit) {
                     Text("${d.min}°", fontSize = 13.sp, color = ZMute)
                 }
             }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            Text("Dodirni za detaljnu prognozu", color = ZMute, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text("Promeni grad", color = ZIce, fontSize = 12.sp, modifier = Modifier.clickable { onCity() })
         }
     }
 }
@@ -656,7 +676,7 @@ private fun StationBrowser(
             item { SectionTitle("Omiljene") }
             items(favs) { s -> StationRow(s, true, s.url == selectedUrl, { onPick(s) }) { favs = Store.toggleFavorite(ctx, s) } }
         }
-        item { SectionTitle(if (searched.isBlank()) "Ostale popularne u Srbiji" else "Rezultati") }
+        item { SectionTitle(if (searched.isBlank()) "Sve stanice iz Srbije" + (if (results.isNotEmpty()) " (${results.size})" else "") else "Rezultati") }
         if (loading) item { CircularProgressIndicator(Modifier.padding(16.dp), color = ZAcc, strokeWidth = 2.dp) }
         if (err != null) item { Text(err!!, color = ZMute, modifier = Modifier.padding(vertical = 12.dp)) }
         if (!loading && err == null && results.isEmpty()) item { Text("Nema rezultata", color = ZMute, modifier = Modifier.padding(vertical = 12.dp)) }

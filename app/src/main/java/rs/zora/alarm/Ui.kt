@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package rs.zora.alarm
 
@@ -12,6 +12,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.PowerManager
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
@@ -26,6 +27,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlin.math.abs
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
@@ -243,6 +249,16 @@ private fun PermissionBanners() {
         if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
             Banner("Dozvoli tačne alarme da bi budilnik zvonio u minut") {
                 ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkg))
+            }
+        }
+        val pm = ctx.getSystemService(PowerManager::class.java)
+        if (!pm.isIgnoringBatteryOptimizations(ctx.packageName)) {
+            Banner("Isključi štednju baterije za Daybreak – inače telefon u snu može da blokira internet radiju") {
+                try {
+                    ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg))
+                } catch (e: Exception) {
+                    ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
             }
         }
         if (Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent()) {
@@ -492,7 +508,9 @@ private fun AlarmEditor(initial: Alarm?, onDismiss: () -> Unit, onSave: (Alarm) 
             Alarm(id = (System.currentTimeMillis() / 1000 % 1_000_000).toInt(), hour = it.get(Calendar.HOUR_OF_DAY), minute = it.get(Calendar.MINUTE))
         }
     }
-    val tp = rememberTimePickerState(initialHour = base.hour, initialMinute = base.minute, is24Hour = true)
+    var hour by remember { mutableIntStateOf(base.hour) }
+    var minute by remember { mutableIntStateOf(base.minute) }
+    var fallback by remember { mutableStateOf(base.fallback) }
     var label by remember { mutableStateOf(base.label) }
     var days by remember { mutableStateOf(base.days) }
     var snooze by remember { mutableStateOf(base.snooze) }
@@ -519,22 +537,20 @@ private fun AlarmEditor(initial: Alarm?, onDismiss: () -> Unit, onSave: (Alarm) 
                     TextButton(onClick = {
                         onSave(
                             base.copy(
-                                hour = tp.hour, minute = tp.minute, label = label.trim(), days = days,
-                                enabled = true, snooze = snooze, rampMode = ramp, vibrate = vib,
+                                hour = hour, minute = minute, label = label.trim(), days = days,
+                                enabled = true, snooze = snooze, rampMode = ramp, vibrate = vib, fallback = fallback,
                                 stationName = station?.name, stationUrl = station?.url,
                             )
                         )
                     }) { Text("Sačuvaj", color = ZAcc, fontWeight = FontWeight.Medium) }
                 }
-                Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                    TimePicker(
-                        state = tp,
-                        colors = TimePickerDefaults.colors(
-                            clockDialColor = ZCard,
-                            selectorColor = ZAcc,
-                            timeSelectorSelectedContainerColor = ZCard2,
-                            timeSelectorUnselectedContainerColor = ZCard,
-                        ),
+                TimeWheels(hour, minute, onHour = { hour = it }, onMinute = { minute = it })
+                val preview = base.copy(hour = hour, minute = minute, days = days, enabled = true).nextTrigger()
+                if (preview != null) {
+                    Text(
+                        "Zvoni " + untilText(preview, System.currentTimeMillis()).replaceFirstChar { it.lowercase() },
+                        color = ZMute, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -573,11 +589,26 @@ private fun AlarmEditor(initial: Alarm?, onDismiss: () -> Unit, onSave: (Alarm) 
                 HorizontalDivider(thickness = 0.5.dp, color = ZLine)
                 ToggleRow("Vibracija", vib) { vib = it }
                 if (station != null) {
+                    ToggleRow("Rezervni zvuk telefona", fallback) { fallback = it }
                     Text(
-                        "Ako nema interneta kad alarm zazvoni, pušta se ugrađeni zvuk.",
+                        if (fallback) "Ako radio ne proradi za 1 minut, pušta se ugrađeni zvuk telefona."
+                        else "Pušta se samo radio. Ako strim zakaže, aplikacija ga uporno ponovo povezuje (i preko rezervnih adresa stanice) dok ne proradi.",
                         color = ZMute, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp),
                     )
                 }
+                OutlinedButton(
+                    onClick = {
+                        AlarmService.test(
+                            ctx,
+                            base.copy(
+                                hour = hour, minute = minute, label = label.trim(), snooze = false, rampMode = ramp,
+                                vibrate = vib, fallback = fallback, stationName = station?.name, stationUrl = station?.url,
+                            ),
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp).height(52.dp),
+                    shape = RoundedCornerShape(26.dp),
+                ) { Text("Probaj alarm sada", color = ZInk, fontWeight = FontWeight.Light) }
                 if (initial != null) {
                     TextButton(onClick = { onDelete(initial) }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
                         Text("Obriši alarm", color = Color(0xFFFF8A80))
@@ -1050,5 +1081,76 @@ private fun ZSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
             .padding(3.dp),
     ) {
         Box(Modifier.offset(x = x).size(22.dp).scale(sc).clip(CircleShape).background(thumb))
+    }
+}
+
+// ---------------------------------------------------------------- Točkići za vreme
+
+private val WHEEL_ITEM = 52.dp
+private const val WHEEL_VISIBLE = 5
+
+@Composable
+private fun TimeWheels(hour: Int, minute: Int, onHour: (Int) -> Unit, onMinute: (Int) -> Unit) {
+    Box(Modifier.fillMaxWidth().height(WHEEL_ITEM * WHEEL_VISIBLE).padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(WHEEL_ITEM).clip(RoundedCornerShape(16.dp)).background(ZCard))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            Wheel(24, hour, onHour, Modifier.width(96.dp))
+            Text(":", fontSize = 34.sp, fontWeight = FontWeight.Light, color = ZInk, modifier = Modifier.padding(horizontal = 6.dp))
+            Wheel(60, minute, onMinute, Modifier.width(96.dp))
+        }
+    }
+}
+
+/** Beskonačni točkić: vrti se prstom, staje tačno na broj, uz laganu vibraciju na svakom broju. */
+@Composable
+private fun Wheel(count: Int, initial: Int, onChange: (Int) -> Unit, modifier: Modifier) {
+    val total = count * 400
+    val start = remember { total / 2 - (total / 2) % count + initial }
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = start - WHEEL_VISIBLE / 2)
+    val fling = rememberSnapFlingBehavior(lazyListState = state)
+    val haptic = LocalHapticFeedback.current
+    val centerIndex by remember {
+        derivedStateOf {
+            val li = state.layoutInfo
+            val c = (li.viewportStartOffset + li.viewportEndOffset) / 2
+            li.visibleItemsInfo.minByOrNull { abs(it.offset + it.size / 2 - c) }?.index ?: start
+        }
+    }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(centerIndex) {
+        onChange(centerIndex % count)
+        if (!first) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        first = false
+    }
+    LazyColumn(
+        modifier.height(WHEEL_ITEM * WHEEL_VISIBLE),
+        state = state,
+        flingBehavior = fling,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        items(total) { i ->
+            Box(
+                Modifier.height(WHEEL_ITEM).fillMaxWidth().graphicsLayer {
+                    val li = state.layoutInfo
+                    val info = li.visibleItemsInfo.firstOrNull { it.index == i }
+                    if (info != null) {
+                        val c = (li.viewportStartOffset + li.viewportEndOffset) / 2f
+                        val d = (info.offset + info.size / 2f - c) / info.size
+                        val n = (abs(d) / 2.5f).coerceIn(0f, 1f)
+                        alpha = 1f - 0.8f * n
+                        scaleX = 1f - 0.22f * n
+                        scaleY = 1f - 0.22f * n
+                        rotationX = -d * 16f
+                    }
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    String.format(Locale.ROOT, "%02d", i % count),
+                    fontSize = 34.sp, fontWeight = FontWeight.Light,
+                    color = if (i == centerIndex) ZInk else ZMute,
+                )
+            }
+        }
     }
 }

@@ -13,7 +13,7 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -24,22 +24,47 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.core.app.ServiceCompat
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import java.util.Calendar
 
-/** Radi samo dok alarm zvoni: pušta radio ili ugrađeni zvuk, vibrira i posle 10 min se sam gasi. */
+/**
+ * Radi samo dok alarm zvoni.
+ * Radio: pokušava uporno – ako strim padne ili nema mreže, ponovo se povezuje (i na rezervne adrese iste
+ * stanice) sve dok ne proradi. Zvuk telefona se pušta SAMO ako je korisnik to uključio za taj alarm.
+ */
 class AlarmService : Service() {
     companion object {
         const val ACTION_STOP = "rs.zora.alarm.STOP"
         const val ACTION_SNOOZE = "rs.zora.alarm.SNOOZE"
+        const val EXTRA_TEST = "test_alarm"
         private const val CH = "zora_ring"
         private const val NOTIF_ID = 7
+        private const val FALLBACK_AFTER_MS = 60_000L
         var onStopped: (() -> Unit)? = null
+        var current: Alarm? = null
+        private val _status = MutableStateFlow("")
+        val status: StateFlow<String> = _status
+
+        /** Pokreće ovaj alarm odmah, kao probu (ne mora da bude sačuvan). */
+        fun test(ctx: Context, a: Alarm) {
+            val i = Intent(ctx, AlarmService::class.java)
+                .putExtra(Scheduler.EXTRA_ID, a.id)
+                .putExtra(EXTRA_TEST, a.toJson().toString())
+            androidx.core.content.ContextCompat.startForegroundService(ctx, i)
+            ctx.startActivity(
+                Intent(ctx, RingActivity::class.java).putExtra(Scheduler.EXTRA_ID, a.id)
+                    .putExtra(EXTRA_TEST, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
     }
 
     private val h = Handler(Looper.getMainLooper())
@@ -47,11 +72,19 @@ class AlarmService : Service() {
     private var exo: ExoPlayer? = null
     private var vibrator: Vibrator? = null
     private var wake: PowerManager.WakeLock? = null
+    private var netCb: ConnectivityManager.NetworkCallback? = null
     private var alarmId = 0
     private var vol = 1f
     private var step = 0f
     private var stepMs = 1000L
     private var savedAlarmVol = -1
+
+    private val urls = mutableListOf<String>()
+    private var attempt = 0
+    private var radioOk = false
+    private var stationName: String? = null
+    private var allowFallback = false
+    private var fallbackOn = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -62,9 +95,15 @@ class AlarmService : Service() {
         }
         releaseMedia()
         alarmId = intent?.getIntExtra(Scheduler.EXTRA_ID, 0) ?: 0
-        val a = if (alarmId == Scheduler.TIMER_ID) null else Store.get(this, alarmId)
+        val test = intent?.getStringExtra(EXTRA_TEST)
+        val a = when {
+            test != null -> try { Alarm.fromJson(JSONObject(test)) } catch (e: Exception) { null }
+            alarmId == Scheduler.TIMER_ID -> null
+            else -> Store.get(this, alarmId)
+        }
+        current = a
         val label = if (alarmId == Scheduler.TIMER_ID) "Tajmer je završen" else a?.label?.ifBlank { "Alarm" } ?: "Alarm"
-        val canSnooze = alarmId != Scheduler.TIMER_ID && a?.snooze != false
+        val canSnooze = test == null && alarmId != Scheduler.TIMER_ID && a?.snooze != false
 
         createChannel()
         val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
@@ -119,11 +158,7 @@ class AlarmService : Service() {
         return b.build()
     }
 
-    private fun online(): Boolean {
-        val cm = getSystemService(ConnectivityManager::class.java)
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-    }
+    // ------------------------------------------------------------ zvuk
 
     private fun play(a: Alarm?) {
         maxAlarmVolume()
@@ -133,29 +168,87 @@ class AlarmService : Service() {
             else -> { vol = 0.25f; step = 0.1f; stepMs = 1000L }
         }
         val url = a?.stationUrl
-        if (url != null && online()) {
-            startStream(url)
-            h.postDelayed(fallbackCheck, 20_000L)
+        if (url.isNullOrBlank()) {
+            _status.value = "Ugrađeni zvuk"
+            startRingtone()
         } else {
-            startFallback()
+            urls.clear(); urls.add(url)
+            attempt = 0; radioOk = false; fallbackOn = false
+            stationName = a.stationName
+            allowFallback = a.fallback
+            _status.value = "Povezujem radio…"
+            watchNetwork()
+            startStream()
+            resolveMoreUrls(a.stationName, url)
+            if (allowFallback) h.postDelayed(fallbackRun, FALLBACK_AFTER_MS)
         }
         if (step > 0f) h.postDelayed(ramp, stepMs)
     }
 
-    private val fallbackCheck = Runnable { if (exo?.isPlaying != true && player?.isPlaying != true) startFallback() }
+    private val fallbackRun = Runnable {
+        if (!radioOk && allowFallback) {
+            fallbackOn = true
+            _status.value = "Radio ne odgovara – ugrađeni zvuk"
+            startRingtone()
+        }
+    }
 
-    private fun startStream(url: String) {
-        releasePlayer()
+    private val retryRun = Runnable { startStream() }
+
+    private fun scheduleRetry() {
+        if (fallbackOn) return
+        h.removeCallbacks(retryRun)
+        attempt++
+        val wait = if (attempt < 10) 2_000L else 5_000L
+        _status.value = "Ponovo povezujem radio… (pokušaj ${attempt + 1})"
+        h.postDelayed(retryRun, wait)
+    }
+
+    private fun startStream() {
+        if (fallbackOn) return
+        exo?.release(); exo = null
+        val url = urls[attempt % urls.size]
         val p = Players.build(this, C.USAGE_ALARM, false)
         p.volume = vol
         p.addListener(object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) { h.post { startFallback() } }
-            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) h.post { startFallback() } }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    radioOk = true
+                    h.removeCallbacks(fallbackRun)
+                    _status.value = "Svira: " + (stationName ?: "radio")
+                }
+            }
+            override fun onPlayerError(error: PlaybackException) { radioOk = false; h.post { scheduleRetry() } }
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) { radioOk = false; h.post { scheduleRetry() } }
+            }
         })
         p.setMediaItem(MediaItem.fromUri(url))
         p.playWhenReady = true
         p.prepare()
         exo = p
+    }
+
+    /** Čim se mreža pojavi (npr. Wi-Fi se probudi), odmah pokušaj ponovo umesto da čekaš. */
+    private fun watchNetwork() {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                h.post { if (!radioOk && !fallbackOn) { h.removeCallbacks(retryRun); startStream() } }
+            }
+        }
+        try { cm.registerDefaultNetworkCallback(cb); netCb = cb } catch (e: Exception) { }
+    }
+
+    /** Traži rezervne adrese iste stanice (stanice često imaju više strimova). */
+    private fun resolveMoreUrls(name: String?, first: String) {
+        if (name.isNullOrBlank()) return
+        Thread {
+            val more = try { runBlocking { Net.stations(name) } } catch (e: Exception) { null } ?: return@Thread
+            val alt = more.filter { it.name.equals(name, true) || it.name.contains(name, true) }
+                .map { it.url }.filter { it != first }.distinct().take(4)
+            h.post { urls.addAll(alt.filter { it !in urls }) }
+        }.start()
     }
 
     private val ramp = object : Runnable {
@@ -167,35 +260,25 @@ class AlarmService : Service() {
         }
     }
 
-    private fun startFallback() {
-        h.removeCallbacks(fallbackCheck)
+    private fun startRingtone() {
+        exo?.release(); exo = null
         val u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
             ?: return
-        startPlayer(u, false)
-    }
-
-    private fun startPlayer(uri: Uri, stream: Boolean) {
-        releasePlayer()
         try {
+            player?.release()
             val mp = MediaPlayer()
             mp.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(if (stream) AudioAttributes.CONTENT_TYPE_MUSIC else AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
             )
-            mp.setDataSource(this, uri)
-            mp.isLooping = !stream
+            mp.setDataSource(this, u)
+            mp.isLooping = true
             mp.setVolume(vol, vol)
             mp.setOnPreparedListener { it.start() }
-            mp.setOnErrorListener { _, _, _ -> if (stream) h.post { startFallback() }; true }
-            if (stream) mp.setOnCompletionListener { h.post { startFallback() } }
             mp.prepareAsync()
             player = mp
-        } catch (e: Exception) {
-            if (stream) startFallback()
-        }
+        } catch (e: Exception) { }
     }
 
     private fun vibrate() {
@@ -207,14 +290,6 @@ class AlarmService : Service() {
         }
         vibrator = v
         v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 700, 800), 0))
-    }
-
-    private fun releasePlayer() {
-        exo?.release()
-        exo = null
-        try { player?.stop() } catch (e: Exception) { }
-        player?.release()
-        player = null
     }
 
     /** Dok alarm zvoni, jačina alarma na telefonu ide na maksimum; posle se vraća kako je bila. */
@@ -235,15 +310,20 @@ class AlarmService : Service() {
     private fun releaseMedia() {
         h.removeCallbacksAndMessages(null)
         restoreAlarmVolume()
-        releasePlayer()
-        vibrator?.cancel()
-        vibrator = null
+        netCb?.let { try { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } catch (e: Exception) { } }
+        netCb = null
+        exo?.release(); exo = null
+        try { player?.stop() } catch (e: Exception) { }
+        player?.release(); player = null
+        vibrator?.cancel(); vibrator = null
         wake?.let { if (it.isHeld) it.release() }
         wake = null
     }
 
     private fun stopAll() {
         releaseMedia()
+        _status.value = ""
+        current = null
         onStopped?.invoke()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()

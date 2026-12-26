@@ -58,6 +58,8 @@ class RadioService : Service() {
     private val h = Handler(Looper.getMainLooper())
     private var player: ExoPlayer? = null
     private val sleepRun = Runnable { stopAll() }
+    private var tries = 0
+    private var alts: List<String> = emptyList()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -101,9 +103,14 @@ class RadioService : Service() {
     }
 
     private fun start(s: Station, sleepAt: Long) {
+        tries = 0; alts = emptyList()
+        startUrl(s, sleepAt, s.url)
+    }
+
+    private fun startUrl(s: Station, sleepAt: Long, url: String) {
         release()
         _state.value = RadioState(station = s, buffering = true, sleepAt = sleepAt)
-        if (s.url.isBlank()) {
+        if (url.isBlank()) {
             _state.value = RadioState(station = s, error = "Nema adrese strima za ovu stanicu")
             stopAll(keepState = true); return
         }
@@ -117,14 +124,34 @@ class RadioService : Service() {
                 if (state == Player.STATE_ENDED) stopAll()
             }
             override fun onPlayerError(error: PlaybackException) {
-                _state.value = RadioState(station = s, error = "Stanica trenutno ne radi (${error.errorCodeName})")
-                stopAll(keepState = true)
+                retry(s, sleepAt, error.errorCodeName)
             }
         })
-        p.setMediaItem(MediaItem.fromUri(s.url))
+        p.setMediaItem(MediaItem.fromUri(url))
         p.playWhenReady = true
         p.prepare()
         player = p
+    }
+
+    /** Ako strim padne: ponovo isti, pa rezervne adrese iste stanice; tek posle 6 pokušaja prijavi grešku. */
+    private fun retry(s: Station, sleepAt: Long, code: String) {
+        tries++
+        if (tries > 6) {
+            _state.value = RadioState(station = s, error = "Stanica trenutno ne radi ($code)")
+            stopAll(keepState = true); return
+        }
+        _state.value = RadioState(station = s, buffering = true, sleepAt = sleepAt)
+        if (tries == 1) {
+            Thread {
+                val r = try { kotlinx.coroutines.runBlocking { Net.stations(s.name) } } catch (e: Exception) { null }
+                alts = r?.filter { it.name.contains(s.name, true) || s.name.contains(it.name, true) }
+                    ?.map { it.url }?.filter { it != s.url }?.distinct()?.take(4) ?: emptyList()
+            }.start()
+        }
+        h.postDelayed({
+            val all = listOf(s.url) + alts
+            startUrl(s, sleepAt, all[tries % all.size])
+        }, 2000L)
     }
 
     private fun release() {

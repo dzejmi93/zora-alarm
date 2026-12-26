@@ -44,9 +44,9 @@ class RingActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val id = intent.getIntExtra(Scheduler.EXTRA_ID, 0)
-        val a = if (id == Scheduler.TIMER_ID) null else Store.get(this, id)
+        val a = if (id == Scheduler.TIMER_ID) null else Store.get(this, id) ?: AlarmService.current
         val label = if (id == Scheduler.TIMER_ID) "Tajmer je završen" else a?.label?.ifBlank { "Alarm" } ?: "Alarm"
-        val canSnooze = id != Scheduler.TIMER_ID && a?.snooze != false
+        val canSnooze = !intent.getBooleanExtra(AlarmService.EXTRA_TEST, false) && id != Scheduler.TIMER_ID && a?.snooze != false
         AlarmService.onStopped = { runOnUiThread { finish() } }
 
         setContent {
@@ -76,6 +76,7 @@ private fun RingUi(label: String, station: String?, canSnooze: Boolean, onSnooze
     LaunchedEffect(Unit) { while (true) { delay(10_000); now = Calendar.getInstance() } }
     val tr = rememberInfiniteTransition(label = "pulse")
     val sc by tr.animateFloat(1f, 1.12f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "sc")
+    val status by AlarmService.status.collectAsState()
 
     Column(
         Modifier.fillMaxSize()
@@ -91,6 +92,7 @@ private fun RingUi(label: String, station: String?, canSnooze: Boolean, onSnooze
             )
             Text(label, fontSize = 20.sp, fontWeight = FontWeight.Light, color = Color.White)
             if (station != null) Text("Radio: $station", fontSize = 14.sp, color = ZIce)
+            if (status.isNotBlank()) Text(status, fontSize = 13.sp, color = Color(0xCCFFFFFF), modifier = Modifier.padding(top = 6.dp))
         }
         Box(
             Modifier.size(120.dp).scale(sc).clip(CircleShape).background(Color(0x33FFFFFF)),
